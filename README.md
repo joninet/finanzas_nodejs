@@ -38,9 +38,9 @@ npm test
 ```
 
 - El contenedor `gastos` está en la red `web`.
-- En Nginx Proxy Manager hay un proxy host `<subdominio>.fondia.com.ar → http://gastos:3000`. El túnel de Cloudflare ya manda `*.fondia.com.ar` al proxy.
+- Dominio: https://gastos.kineapp.com.ar. El túnel de Cloudflare manda `*.kineapp.com.ar` a Nginx Proxy Manager, y ahí el proxy host 13 apunta a `http://gastos:3000`.
 - Datos: `~/apps/gastos/data/gastos.db`. Todos los días se guarda un backup en `data/backups/` y se conservan los últimos 30.
 - Link para crear un hogar nuevo:
   ```bash
-  ssh joninet@192.168.100.106 'cd apps/gastos && docker compose exec app node scripts/invitar.js https://<dominio>'
+  ssh joninet@192.168.100.106 'cd apps/gastos && docker compose exec app node scripts/invitar.js https://gastos.kineapp.com.ar'
   ```

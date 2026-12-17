@@ -1,5 +1,5 @@
 # Gastos: en el servidor de casa (/home/joninet/apps/gastos).
-# Entra por el túnel de Cloudflare → Nginx Proxy Manager (red "web") → gastos:3000
+# https://gastos.kineapp.com.ar: túnel de Cloudflare (*.kineapp.com.ar) → Nginx Proxy Manager (red "web", proxy host 13) → gastos:3000
 services:
   app:
     build: .
