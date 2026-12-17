@@ -1,59 +1,46 @@
-# Gastos App 💰
+# Gastos
 
-Control de gastos personal — Node.js + Express + SQLite
+Gastos del hogar, compartidos entre las personas de la casa: cuentas con titular, tarjetas de crédito con cuotas, pagos de todos los meses (alquiler, luz, colegio, créditos) y quién pagó qué y de qué cuenta.
 
-## Instalación local
+Node 24 + Express + SQLite (`node:sqlite`), frontend sin build (módulos ES).
+
+## Cómo funciona
+
+- **Hogares**: cada hogar ve solo lo suyo. Una persona puede estar en más de uno.
+- **Registro solo por invitación**: links de un solo uso que vencen a los 7 días.
+  - Un administrador del hogar genera un link para sumar gente a su hogar.
+  - El administrador del sitio (la primera persona registrada) puede generar links para que alguien cree un hogar aparte.
+- **Cuentas** (banco, billetera, efectivo) con titular. El saldo es el saldo inicial más los movimientos: nunca se pisa.
+- **Pagos del mes**: salen de las plantillas de *Ajustes → Pagos de todos los meses*:
+  - fijos;
+  - créditos en cuotas, con cuota `n/total`;
+  - el resumen de cada tarjeta.
+
+  Al marcar uno como pagado se elige la cuenta y se descuenta de ahí. Desmarcarlo devuelve la plata.
+- **Compras con tarjeta**: no tocan ninguna cuenta. Cada cuota cae en el resumen del mes que corresponde según el día de cierre, y lo que sale de la cuenta es el pago del resumen. Así nada se cuenta dos veces.
+- **Queda** = ingresos del mes − pagos del mes − gastos del día.
+
+Los montos se guardan en centavos (enteros).
+
+## Desarrollo
 
 ```bash
 npm install
-npm start
-# → http://localhost:3000
+npm run dev            # http://localhost:3000, base en ./data/gastos.db
+npm run invitar        # imprime el link para crear el primer hogar
+npm test
 ```
 
-## Deploy en Railway (gratis)
+## Servidor de casa
 
-1. Crear cuenta en https://railway.app
-2. "New Project" → "Deploy from GitHub repo"
-3. Subir este código a un repo de GitHub
-4. Railway detecta el `package.json` y despliega automáticamente
-5. En Settings → Variables agregar: `NODE_ENV=production`
-6. Para persistir la DB: ir a "Volumes" y montar en `/data`, luego agregar variable `DB_PATH=/data/gastos.db`
-
-## Deploy en Render (gratis)
-
-1. Crear cuenta en https://render.com
-2. "New Web Service" → conectar repo GitHub
-3. Build Command: `npm install`
-4. Start Command: `npm start`
-5. Para persistir la DB: usar "Disks" y montar en `/data`, agregar `DB_PATH=/data/gastos.db`
-
-## Estructura
-
-```
-gastos-app/
-├── server.js           # Entry point Express
-├── db/database.js      # SQLite schema e init
-├── routes/
-│   ├── config.js       # Categorías, cuentas, tarjetas
-│   └── gastos.js       # Gastos fijos, transacciones, resumen
-└── public/
-    ├── index.html
-    ├── css/style.css
-    └── js/
-        ├── api.js
-        ├── utils.js
-        ├── app.js
-        └── pages/      # Una página por sección
+```bash
+./deploy.sh            # rsync a joninet@192.168.100.106:~/apps/gastos y docker compose up -d --build
 ```
 
-## Funcionalidades
-
-- ✅ Resumen mensual con totales y balance
-- ✅ Gastos diarios (con cuenta o tarjeta crédito en cuotas)
-- ✅ Descuento automático de saldo en cuentas
-- ✅ Gastos fijos como plantillas reutilizables
-- ✅ Confirmación manual de fijos mes a mes
-- ✅ Tarjetas de crédito con cálculo de cuotas por mes
-- ✅ Categorías y subcategorías personalizables
-- ✅ Gráfico de gastos por categoría
-- ✅ Responsive (mobile-first)
+- El contenedor `gastos` está en la red `web`.
+- En Nginx Proxy Manager hay un proxy host `<subdominio>.fondia.com.ar → http://gastos:3000`. El túnel de Cloudflare ya manda `*.fondia.com.ar` al proxy.
+- Datos: `~/apps/gastos/data/gastos.db`. Todos los días se guarda un backup en `data/backups/` y se conservan los últimos 30.
+- Link para crear un hogar nuevo:
+  ```bash
+  ssh joninet@192.168.100.106 'cd apps/gastos && docker compose exec app node scripts/invitar.js https://<dominio>'
+  ```

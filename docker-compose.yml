@@ -1,0 +1,19 @@
+# Gastos: en el servidor de casa (/home/joninet/apps/gastos).
+# Entra por el túnel de Cloudflare → Nginx Proxy Manager (red "web") → gastos:3000
+services:
+  app:
+    build: .
+    image: gastos
+    container_name: gastos
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: America/Argentina/Buenos_Aires
+    volumes:
+      - ./data:/data
+    mem_limit: 256m
+    networks: [web]
+
+networks:
+  web:
+    external: true
