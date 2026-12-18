@@ -14,7 +14,18 @@ function abrir(archivo) {
     PRAGMA busy_timeout = 5000;
   `);
   db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+  migrar();
   return db;
+}
+
+// Columnas agregadas después de la primera versión: en bases viejas se agregan acá.
+function asegurarColumna(tabla, columna, definicion) {
+  const cols = db.prepare(`PRAGMA table_info(${tabla})`).all();
+  if (!cols.some((c) => c.name === columna)) db.exec(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${definicion}`);
+}
+
+function migrar() {
+  asegurarColumna('obligaciones', 'hasta', 'TEXT');
 }
 
 function conexion() {

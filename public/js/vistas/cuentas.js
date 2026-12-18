@@ -1,6 +1,7 @@
 // Cuentas y tarjetas del hogar, agrupadas por titular.
 import { api, datos } from '../api.js';
-import { html, $, $$, plata, leerPlata, plataInput, abrirHoja, conectarForm, aviso, confirmar, opcionesMiembros, periodoActual } from '../ui.js';
+import { abrirCargar } from './cargar.js';
+import { mesLargo, html, $, $$, plata, leerPlata, plataInput, abrirHoja, conectarForm, aviso, confirmar, opcionesMiembros, periodoActual } from '../ui.js';
 
 const TIPOS = { banco: 'Banco', billetera: 'Billetera virtual', efectivo: 'Efectivo', otro: 'Otro' };
 
@@ -108,8 +109,23 @@ function hojaCuenta(c = null) {
   });
 }
 
-function hojaTarjeta(t = null) {
+async function hojaTarjeta(t = null) {
+  const compras = t ? await api.get(`/tarjetas/${t.id}/compras`) : [];
+  const enCurso = compras.filter((c) => c.estado !== 'terminada');
+  const terminadas = compras.length - enCurso.length;
+  const filaCompra = (c) => html`<li><button type="button" class="fila" data-compra="${c.id}">
+    <span class="fila-texto"><span class="fila-titulo">${c.descripcion}${c.cuotas > 1 ? html` <span class="cuota">${c.estado === 'por_empezar' ? `0/${c.cuotas}` : `${c.cuota_actual}/${c.cuotas}`}</span>` : ''}</span>
+      <span class="fila-sub">${c.estado === 'por_empezar' ? `empieza en ${mesLargo(c.primer_periodo)}` : (c.cuotas > 1 ? `termina en ${mesLargo(c.ultimo_periodo)}` : `en el resumen de ${mesLargo(c.primer_periodo)}`)}</span></span>
+    <span class="importe">${plata(c.cuota_monto)}</span>
+  </button></li>`;
   return abrirHoja(t ? t.nombre : 'Nueva tarjeta de crédito', html`
+    ${t ? html`<section class="en-hoja">
+      <div class="titulo-seccion"><h2>Cuotas en curso</h2><span class="importe">${plata(t.resumen_actual)} este mes</span></div>
+      ${enCurso.length ? html`<ul class="lista">${enCurso.map(filaCompra)}</ul>` : html`<p class="vacio">No hay compras en cuotas.</p>`}
+      ${terminadas ? html`<p class="nota chica">${terminadas} compras ya terminadas.</p>` : ''}
+      <button type="button" class="btn btn-chico" id="nuevaCompra">Agregar compra</button>
+    </section>
+    <div class="titulo-seccion"><h2>Datos de la tarjeta</h2></div>` : ''}
     <form id="ft">
       <label>Nombre <input name="nombre" required maxlength="60" value="${t?.nombre || ''}" placeholder="Ej: Visa Macro" ${t ? '' : 'autofocus'}></label>
       <label>De quién es <select name="titular_id" required>${opcionesMiembros(datos.yo.miembros, t?.titular_id ?? datos.yo.usuario.id, { vacio: '—' })}</select></label>
@@ -117,15 +133,22 @@ function hojaTarjeta(t = null) {
         <input name="dia_cierre" type="number" min="1" max="31" inputmode="numeric" value="${t?.dia_cierre || ''}" placeholder="Ej: 25">
       </label>
       <p class="nota chica">Con el día de cierre la app sabe en qué resumen cae cada compra. Sin él, toda compra va al resumen del mes siguiente.
-      ${t ? '' : 'Cada mes aparece el pago del resumen en la lista del mes, con la suma de las cuotas.'}</p>
-      ${t ? html`<p><a href="#/movimientos/${periodoActual()}?tarjeta=${t.id}" data-ver>Ver compras de esta tarjeta</a></p>` : ''}
+      ${t ? '' : html`Cada mes aparece el pago del resumen en la lista del mes, con la suma de las cuotas.<br><br>
+      También sirve para una tarjeta prestada: si alguien te compró cosas en cuotas con su tarjeta y le devolvés la plata, creá “Tarjeta de …” y cargá ahí cada compra. Cada mes vas a ver un solo pago con qué cuota va de cada cosa.`}</p>
       <p class="error" role="alert"></p>
       <div class="acciones">
         ${t ? html`<button type="button" class="btn btn-peligro" id="borrar">Borrar</button>` : ''}
         <button type="submit" class="btn btn-primario">Guardar</button>
       </div>
     </form>`, (d, cerrar) => {
-    $('[data-ver]', d)?.addEventListener('click', () => cerrar(false));
+    $('#nuevaCompra', d)?.addEventListener('click', async () => {
+      localStorage.setItem('gastos.ultimoMedio', `t:${t.id}`);
+      cerrar(await abrirCargar());
+    });
+    $$('[data-compra]', d).forEach((b) => b.addEventListener('click', async () => {
+      const c = compras.find((x) => x.id === Number(b.dataset.compra));
+      cerrar(await abrirCargar({ item: { ...c, clase: 'compra', monto: -c.monto } }));
+    }));
     conectarForm($('#ft', d), async (v) => {
       const body = { nombre: v.nombre, titular_id: v.titular_id, dia_cierre: v.dia_cierre || null };
       if (t) await api.put(`/tarjetas/${t.id}`, body); else await api.post('/tarjetas', body);

@@ -191,3 +191,34 @@ test('backup diario genera una copia legible', async () => {
   assert.equal(backup(dir), null, 'no repite el backup del mismo día');
   fs.rmSync(dir, { recursive: true });
 });
+
+test('fijo que arranca el mes que viene y termina en tres meses', async () => {
+  const desde = sumarMeses(PERIODO, 1);
+  const hasta = sumarMeses(PERIODO, 3);
+  const { data } = await joni.post('/obligaciones', { tipo: 'fijo', nombre: 'Colonia', monto: 8000000, desde, hasta });
+  const nombres = async (p) => (await joni.get(`/mes/${p}`)).data.pagos.map((x) => x.nombre);
+  assert.ok(!(await nombres(PERIODO)).includes('Colonia'), 'no aparece este mes');
+  assert.ok((await nombres(desde)).includes('Colonia'), 'aparece desde el mes elegido');
+  assert.ok((await nombres(hasta)).includes('Colonia'), 'aparece el último mes');
+  assert.ok(!(await nombres(sumarMeses(PERIODO, 4))).includes('Colonia'), 'no aparece después');
+  // Acortar el rango borra los pendientes que sobran.
+  await joni.put(`/obligaciones/${data.id}`, { nombre: 'Colonia', monto: 8000000, desde, hasta: desde });
+  assert.ok(!(await nombres(sumarMeses(PERIODO, 2))).includes('Colonia'));
+  assert.equal((await joni.post('/obligaciones', { tipo: 'fijo', nombre: 'X', monto: 1, desde: hasta, hasta: desde })).status, 400);
+});
+
+test('tarjeta prestada: dos compras en cuotas ya empezadas, un solo pago con detalle', async () => {
+  const t = (await joni.post('/tarjetas', { nombre: 'Tarjeta de mi hermano' })).data.id;
+  // Celular: 10 cuotas de 250, este mes va la 1. Bici: 12 de 300, este mes va la 4.
+  await joni.post('/compras', { tarjeta_id: t, descripcion: 'Celular', monto: 250000, cuotas: 10, primer_periodo: PERIODO });
+  await joni.post('/compras', { tarjeta_id: t, descripcion: 'Bici', monto: 360000, cuotas: 12, primer_periodo: sumarMeses(PERIODO, -3) });
+  const mes = (await joni.get(`/mes/${PERIODO}`)).data;
+  const pago = mes.pagos.find((p) => p.tarjeta_id === t);
+  assert.equal(pago.nombre, 'Tarjeta de mi hermano');
+  assert.equal(pago.monto, 55000);
+  const det = Object.fromEntries(pago.detalle.map((d) => [d.descripcion, `${d.cuota_n}/${d.cuotas}:${d.monto}`]));
+  assert.deepEqual(det, { Celular: '1/10:25000', Bici: '4/12:30000' });
+  const compras = (await joni.get(`/tarjetas/${t}/compras`)).data;
+  assert.equal(compras.find((c) => c.descripcion === 'Bici').cuota_actual, 4);
+  assert.equal(compras.find((c) => c.descripcion === 'Bici').ultimo_periodo, sumarMeses(PERIODO, 8));
+});

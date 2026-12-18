@@ -23,7 +23,8 @@ function totalTarjeta(hogarId, periodo, tarjetaId) {
 // Crea los pagos pendientes del mes que falten y actualiza el monto sugerido de las tarjetas.
 function asegurarMes(hogarId, periodo) {
   tx(() => {
-    const obligaciones = all('SELECT * FROM obligaciones WHERE hogar_id = ? AND activa = 1 AND desde <= ?', hogarId, periodo);
+    const obligaciones = all(`SELECT * FROM obligaciones WHERE hogar_id = ? AND activa = 1 AND desde <= ?
+                              AND (hasta IS NULL OR hasta >= ?)`, hogarId, periodo, periodo);
     for (const o of obligaciones) {
       let cuotaN = null;
       if (o.tipo === 'cuotas') {
@@ -57,8 +58,9 @@ function propagarObligacion(o, desdePeriodo) {
     run(`UPDATE pagos SET monto = ? WHERE obligacion_id = ? AND estado = 'pendiente' AND monto_manual = 0 AND periodo >= ?`,
       o.monto, o.id, desdePeriodo);
   }
-  // Pagos generados antes de "desde" o después de la última cuota ya no corresponden.
+  // Pagos generados antes de "desde", después de "hasta" o de la última cuota ya no corresponden.
   run(`DELETE FROM pagos WHERE obligacion_id = ? AND estado = 'pendiente' AND periodo < ? AND periodo >= ?`, o.id, o.desde, desdePeriodo);
+  if (o.hasta) run(`DELETE FROM pagos WHERE obligacion_id = ? AND estado = 'pendiente' AND periodo > ?`, o.id, o.hasta);
   if (o.tipo === 'cuotas') {
     const pendientes = all(`SELECT id, periodo FROM pagos WHERE obligacion_id = ? AND estado = 'pendiente' AND periodo >= ?`, o.id, desdePeriodo);
     for (const p of pendientes) {
@@ -92,6 +94,13 @@ function resumenMes(hogarId, periodo) {
   asegurarMes(hogarId, periodo);
   const [desde, hasta] = rangoPeriodo(periodo);
   const pagos = pagosDelMes(hogarId, periodo);
+  // Detalle de cada resumen de tarjeta: qué cuota va de cada compra.
+  const cuotas = cuotasDelPeriodo(hogarId, periodo);
+  for (const p of pagos) {
+    if (p.obligacion_tipo !== 'tarjeta') continue;
+    p.detalle = cuotas.filter((c) => c.tarjeta_id === p.tarjeta_id)
+      .map((c) => ({ id: c.id, descripcion: c.descripcion, cuota_n: c.cuota_n, cuotas: c.cuotas, monto: c.cuota_monto }));
+  }
 
   const movs = all(`
     SELECT m.tipo, m.monto, m.categoria_id, cu.titular_id

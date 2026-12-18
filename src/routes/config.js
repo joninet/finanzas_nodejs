@@ -136,6 +136,24 @@ r.get('/tarjetas/:id/cuotas', (req, res) => {
   res.json(cuotasDelPeriodo(req.hogarId, periodo, t.id));
 });
 
+const nombreResumen = (n) => (/^tarjeta\b/i.test(n) ? n : `Tarjeta ${n}`);
+
+// Compras de una tarjeta con la cuota que va este mes; las terminadas quedan al final.
+r.get('/tarjetas/:id/compras', (req, res) => {
+  const t = U.delHogar('tarjetas', U.entero(req.params.id, 'la tarjeta'), req.hogarId, 'la tarjeta');
+  const actual = U.idxPeriodo(U.periodoDe(U.hoy()));
+  const compras = all(`SELECT c.*, k.nombre AS categoria_nombre, k.color AS categoria_color FROM compras c
+                       LEFT JOIN categorias k ON k.id = c.categoria_id WHERE c.tarjeta_id = ? ORDER BY c.fecha DESC, c.id DESC`, t.id);
+  for (const c of compras) {
+    const ini = U.idxPeriodo(c.primer_periodo);
+    c.cuota_actual = actual - ini + 1;
+    c.ultimo_periodo = U.sumarMeses(c.primer_periodo, c.cuotas - 1);
+    c.cuota_monto = U.cuota(c.monto, c.cuotas, Math.min(Math.max(c.cuota_actual, 1), c.cuotas));
+    c.estado = c.cuota_actual > c.cuotas ? 'terminada' : (c.cuota_actual < 1 ? 'por_empezar' : 'en_curso');
+  }
+  res.json(compras);
+});
+
 function datosTarjeta(req) {
   return {
     nombre: U.texto(req.body.nombre, 'el nombre', { max: 60 }),
@@ -152,7 +170,7 @@ r.post('/tarjetas', (req, res) => {
       req.hogarId, d.titularId, d.nombre, d.diaCierre).lastInsertRowid);
     const cat = get(`SELECT id FROM categorias WHERE hogar_id = ? AND nombre = 'Créditos' AND parent_id IS NULL`, req.hogarId);
     run(`INSERT INTO obligaciones (hogar_id, nombre, tipo, categoria_id, responsable_id, tarjeta_id, desde) VALUES (?, ?, 'tarjeta', ?, ?, ?, ?)`,
-      req.hogarId, `Tarjeta ${d.nombre}`, cat?.id ?? null, d.titularId, id, U.periodoDe(U.hoy()));
+      req.hogarId, nombreResumen(d.nombre), cat?.id ?? null, d.titularId, id, U.periodoDe(U.hoy()));
     return id;
   });
   res.json({ id });
@@ -166,7 +184,7 @@ r.put('/tarjetas/:id', (req, res) => {
     run('UPDATE tarjetas SET nombre = ?, dia_cierre = ?, titular_id = ?, archivada = ? WHERE id = ?', d.nombre, d.diaCierre, d.titularId, archivada, t.id);
     const o = get(`SELECT * FROM obligaciones WHERE tarjeta_id = ? AND tipo = 'tarjeta'`, t.id);
     if (o) {
-      run('UPDATE obligaciones SET nombre = ?, responsable_id = ?, activa = ? WHERE id = ?', `Tarjeta ${d.nombre}`, d.titularId, archivada ? 0 : 1, o.id);
+      run('UPDATE obligaciones SET nombre = ?, responsable_id = ?, activa = ? WHERE id = ?', nombreResumen(d.nombre), d.titularId, archivada ? 0 : 1, o.id);
       propagarObligacion(get('SELECT * FROM obligaciones WHERE id = ?', o.id), U.periodoDe(U.hoy()));
     }
   });
@@ -214,16 +232,22 @@ function datosObligacion(req, tipo) {
     responsable_id: respId,
     monto: tipo === 'tarjeta' ? 0 : U.monto(req.body.monto ?? 0),
     desde: U.periodo(req.body.desde || U.periodoDe(U.hoy()), 'el mes de inicio'),
+    hasta: tipo === 'fijo' && req.body.hasta ? U.periodo(req.body.hasta, 'el último mes') : null,
     cuotas: tipo === 'cuotas' ? U.entero(req.body.cuotas, 'la cantidad de cuotas', { min: 1, max: 600 }) : null,
   };
+}
+
+function validarRango(d) {
+  if (d.hasta && d.hasta < d.desde) throw U.malo('El último mes no puede ser anterior al primero');
 }
 
 r.post('/obligaciones', (req, res) => {
   const tipo = U.opcion(req.body.tipo || 'fijo', ['fijo', 'cuotas'], 'el tipo');
   const d = datosObligacion(req, tipo);
-  const id = Number(run(`INSERT INTO obligaciones (hogar_id, nombre, tipo, categoria_id, monto, responsable_id, desde, cuotas)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    req.hogarId, d.nombre, tipo, d.categoria_id, d.monto, d.responsable_id, d.desde, d.cuotas).lastInsertRowid);
+  validarRango(d);
+  const id = Number(run(`INSERT INTO obligaciones (hogar_id, nombre, tipo, categoria_id, monto, responsable_id, desde, hasta, cuotas)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    req.hogarId, d.nombre, tipo, d.categoria_id, d.monto, d.responsable_id, d.desde, d.hasta, d.cuotas).lastInsertRowid);
   res.json({ id });
 });
 
@@ -235,10 +259,11 @@ r.put('/obligaciones/:id', (req, res) => {
     d.nombre = o.nombre;
     d.desde = o.desde;
   }
+  validarRango(d);
   const activa = req.body.activa === undefined ? o.activa : (req.body.activa ? 1 : 0);
   tx(() => {
-    run('UPDATE obligaciones SET nombre = ?, categoria_id = ?, monto = ?, responsable_id = ?, desde = ?, cuotas = ?, activa = ? WHERE id = ?',
-      d.nombre, d.categoria_id, d.monto, d.responsable_id, d.desde, d.cuotas, activa, o.id);
+    run('UPDATE obligaciones SET nombre = ?, categoria_id = ?, monto = ?, responsable_id = ?, desde = ?, hasta = ?, cuotas = ?, activa = ? WHERE id = ?',
+      d.nombre, d.categoria_id, d.monto, d.responsable_id, d.desde, d.hasta, d.cuotas, activa, o.id);
     propagarObligacion(get('SELECT * FROM obligaciones WHERE id = ?', o.id), U.periodoDe(U.hoy()));
   });
   res.json({ ok: true });

@@ -86,6 +86,8 @@ CREATE TABLE IF NOT EXISTS obligaciones (
   responsable_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
   tarjeta_id      INTEGER REFERENCES tarjetas(id) ON DELETE CASCADE,
   desde           TEXT NOT NULL,
+  -- Último mes en que aparece (solo fijos). NULL = siempre.
+  hasta           TEXT,
   cuotas          INTEGER CHECK (cuotas IS NULL OR cuotas >= 1),
   activa          INTEGER NOT NULL DEFAULT 1
 );

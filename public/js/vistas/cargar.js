@@ -71,13 +71,13 @@ export async function abrirCargar({ item = null, fecha = null } = {}) {
       </label>
       <div class="fila-2" data-solo="cuotas">
         <label>Cuotas
-          <select name="cuotas">${[1, 2, 3, 4, 5, 6, 9, 10, 12, 18, 24].map((n) =>
-            html`<option value="${n}" ${n === (item?.cuotas || 1) ? 'selected' : ''}>${n === 1 ? '1 pago' : `${n} cuotas`}</option>`)}</select>
+          <input name="cuotas" type="number" min="1" max="72" inputmode="numeric" required value="${item?.cuotas || 1}">
         </label>
         <label>Primera cuota en
           <select name="primer_periodo"></select>
         </label>
       </div>
+      <label class="check" data-solo="multi"><input type="checkbox" name="por_cuota"> El monto que puse es el de cada cuota</label>
       <label data-solo="ingreso">Entra a la cuenta
         <select name="cuenta_ingreso">${opcionesCuentas(datos.cuentas, item?.cuenta_id ?? medio.replace(/^c:/, ''))}</select>
       </label>
@@ -105,28 +105,64 @@ export async function abrirCargar({ item = null, fecha = null } = {}) {
       return v.startsWith('t:') ? datos.tarjetas.find((t) => `t:${t.id}` === v) : null;
     }
 
+    // Si la persona elige a mano el mes de la primera cuota (algo que ya venía pagando), no se recalcula.
+    let primerManual = !!item?.primer_periodo;
+    let fechaTocada = editando;
+
     function actualizar() {
       const t = tarjetaElegida();
+      const n = Math.max(1, Number(form.elements.cuotas.value) || 1);
       const visibles = new Set([tipo]);
       if (tipo === 'gasto' && t) visibles.add('cuotas');
+      if (tipo === 'gasto' && t && n > 1) visibles.add('multi');
       $$('[data-solo]', form).forEach((el) => {
-        const ok = el.dataset.solo.split(' ').some((s) => visibles.has(s));
+        const ok = el.dataset.solo.split(' ').some((x) => visibles.has(x));
         el.hidden = !ok;
         $$('input, select', el).forEach((i) => { i.disabled = !ok; });
       });
-      if (t) {
-        const sugerido = item?.primer_periodo && medioSel.value === medio ? item.primer_periodo : primerPeriodo(form.elements.fecha.value || hoy(), t.dia_cierre);
-        const sel = form.elements.primer_periodo;
-        const opciones = [-1, 0, 1, 2, 3].map((n) => sumarMeses(form.elements.fecha.value.slice(0, 7) || periodoActual(), n));
-        if (!opciones.includes(sugerido)) opciones.push(sugerido);
-        sel.innerHTML = html`${opciones.map((p) => html`<option value="${p}" ${p === sugerido ? 'selected' : ''}>${mesLargo(p)}</option>`)}`.s;
-        const n = Number(form.elements.cuotas.value);
-        const monto = leerPlata(form.elements.monto.value);
-        $('#notaCuotas', form).textContent = monto && n > 1
-          ? `${n} cuotas de ${(monto / n / 100).toLocaleString('es-AR', { maximumFractionDigits: 2 })} en el resumen de ${t.nombre}. No sale de ninguna cuenta ahora.`
-          : `Va al resumen de ${t.nombre}. No sale de ninguna cuenta ahora.`;
+      if (!t) return;
+
+      const sel = form.elements.primer_periodo;
+      const fecha = form.elements.fecha.value || hoy();
+      const automatico = primerPeriodo(fecha, t.dia_cierre);
+      const elegido = primerManual ? (sel.value || item?.primer_periodo || automatico) : automatico;
+      // Opciones: hacia atrás tantas como cuotas (para lo que ya venías pagando) y unos meses adelante.
+      const base = periodoActual();
+      const opciones = [];
+      for (let k = -Math.min(n - 1, 60); k <= 3; k++) opciones.push(sumarMeses(base, k));
+      if (!opciones.includes(elegido)) opciones.push(elegido);
+      opciones.sort();
+      sel.innerHTML = html`${opciones.map((p) => html`<option value="${p}" ${p === elegido ? 'selected' : ''}>${mesLargo(p)}</option>`)}`.s;
+
+      const monto = leerPlata(form.elements.monto.value);
+      const porCuota = n > 1 && form.elements.por_cuota.checked;
+      const valorCuota = monto ? (porCuota ? monto : monto / n) : null;
+      const plataTxt = (c) => '$ ' + (c / 100).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+      const idx = (p) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7));
+      const va = idx(base) - idx(elegido) + 1;
+      const fin = mesLargo(sumarMeses(elegido, n - 1));
+      const partes = [];
+      if (n > 1) {
+        partes.push(`${n} cuotas${valorCuota ? ` de ${plataTxt(valorCuota)}` : ''}${porCuota && monto ? ` (total ${plataTxt(monto * n)})` : ''}.`);
+        if (va >= 1 && va <= n) partes.push(`En ${mesLargo(base)} va la ${va}/${n}; termina en ${fin}.`);
+        else if (va < 1) partes.push(`Empieza en ${mesLargo(elegido)} y termina en ${fin}.`);
+        else partes.push(`Ya terminó en ${fin}.`);
+      } else {
+        partes.push(`Va en el resumen de ${mesLargo(elegido)}.`);
+      }
+      partes.push(`Se paga con el resumen de ${t.nombre}; no sale de ninguna cuenta ahora.`);
+      $('#notaCuotas', form).textContent = partes.join(' ');
+    }
+
+    // Si es algo que ya venías pagando, la fecha de compra pasa a ser el mes anterior a la primera cuota.
+    function elegirPrimer() {
+      primerManual = true;
+      const p = form.elements.primer_periodo.value;
+      if (!fechaTocada && p < primerPeriodo(form.elements.fecha.value || hoy(), tarjetaElegida()?.dia_cierre)) {
+        form.elements.fecha.value = `${sumarMeses(p, -1)}-01`;
       }
     }
+    form.elements.fecha.addEventListener('input', () => { fechaTocada = true; });
 
     $$('[data-tipo]', form).forEach((b) => b.addEventListener('click', () => {
       tipo = b.dataset.tipo;
@@ -134,7 +170,8 @@ export async function abrirCargar({ item = null, fecha = null } = {}) {
       actualizar();
     }));
     ['change', 'input'].forEach((ev) => form.addEventListener(ev, (e) => {
-      if (['medio', 'fecha', 'cuotas', 'monto'].includes(e.target.name)) actualizar();
+      if (e.target.name === 'primer_periodo') elegirPrimer();
+      if (['medio', 'fecha', 'cuotas', 'monto', 'por_cuota', 'primer_periodo'].includes(e.target.name)) actualizar();
     }));
     actualizar();
 
@@ -160,7 +197,9 @@ export async function abrirCargar({ item = null, fecha = null } = {}) {
         const descripcion = v.descripcion || datos.categorias.find((c) => String(c.id) === v.categoria_id)?.nombre || 'Gasto';
         const [clase, id] = v.medio.split(':');
         if (clase === 't') {
-          const body = { tarjeta_id: id, monto, fecha: v.fecha, descripcion, categoria_id: v.categoria_id || null, cuotas: v.cuotas, primer_periodo: v.primer_periodo };
+          const cuotas = Math.max(1, Number(v.cuotas) || 1);
+          const total = v.por_cuota && cuotas > 1 ? monto * cuotas : monto;
+          const body = { tarjeta_id: id, monto: total, fecha: v.fecha, descripcion, categoria_id: v.categoria_id || null, cuotas, primer_periodo: v.primer_periodo };
           if (editando && item.clase === 'compra') await api.put(`/compras/${item.id}`, body);
           else {
             if (editando) await api.del(`/movimientos/${item.id}`);

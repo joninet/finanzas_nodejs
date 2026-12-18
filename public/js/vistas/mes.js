@@ -97,7 +97,8 @@ function filaPago(p) {
   if (p.estado === 'pagado') sub = html`${p.pagado_por || '—'} · ${p.pagado_cuenta || ''} · ${p.pagado_fecha ? fechaCorta(p.pagado_fecha) : ''}`;
   else {
     const partes = [];
-    if (p.categoria_nombre) partes.push(html`${marca(p.categoria_color)}${p.categoria_nombre}`);
+    if (p.detalle?.length) partes.push(html`${p.detalle.map((c, i) => html`${i ? ' · ' : ''}${c.descripcion} ${c.cuotas > 1 ? `${c.cuota_n}/${c.cuotas}` : ''}`)}`);
+    else if (p.categoria_nombre) partes.push(html`${marca(p.categoria_color)}${p.categoria_nombre}`);
     if (p.responsable_nombre) partes.push(html`le toca a ${p.responsable_nombre}`);
     sub = html`${partes.map((x, i) => html`${i ? ' · ' : ''}${x}`)}`;
   }
@@ -126,6 +127,7 @@ function hojaPagar(p) {
       <label class="monto-grande"><span>Monto</span>
         <input name="monto" inputmode="decimal" required value="${plataInput(p.monto)}">
       </label>
+      ${esTarjeta ? detalleCuotas(p) : ''}
       ${esTarjeta && !p.monto_manual ? html`<p class="nota chica">Es la suma de las cuotas que caen este mes. Si el resumen vino distinto, cambialo.</p>` : ''}
       <label>Sale de la cuenta
         <select name="cuenta_id" required>${opcionesCuentas(datos.cuentas, sugerida?.id, { soloMoneda: 'ARS' })}</select>
@@ -151,8 +153,16 @@ function hojaPagar(p) {
   });
 }
 
+function detalleCuotas(p) {
+  if (!p.detalle?.length) return html`<p class="nota chica">No hay cuotas cargadas que caigan este mes en esta tarjeta.</p>`;
+  return html`<ul class="lista cuotas-detalle">${p.detalle.map((c) => html`<li>
+    <span>${c.descripcion}${c.cuotas > 1 ? html` <span class="cuota">${c.cuota_n}/${c.cuotas}</span>` : ''}</span>
+    <span class="importe">${plata(c.monto)}</span></li>`)}</ul>`;
+}
+
 function hojaPagado(p) {
   return abrirHoja(p.nombre, html`
+    ${p.obligacion_tipo === 'tarjeta' ? detalleCuotas(p) : ''}
     <dl class="detalle">
       <div><dt>Monto</dt><dd>${plata(p.monto)}</dd></div>
       <div><dt>Pagó</dt><dd>${p.pagado_por || '—'}</dd></div>

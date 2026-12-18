@@ -42,7 +42,7 @@ async function vistaFijos(vista) {
   const fila = (o) => html`<li><button type="button" class="fila ${o.activa ? '' : 'apagada'}" data-ob="${o.id}">
     <span class="fila-texto">
       <span class="fila-titulo">${o.nombre}${o.activa ? '' : html` <span class="etiqueta">pausado</span>`}</span>
-      <span class="fila-sub">${o.categoria_nombre ? html`${marca(o.categoria_color)}${o.categoria_nombre}` : 'Sin categoría'}${o.responsable_nombre ? html` · le toca a ${o.responsable_nombre}` : ''}${o.tipo === 'cuotas' ? html` · ${o.cuotas} cuotas desde ${mesLargo(o.desde)}${restantes(o) > 0 ? html` (faltan ${Math.min(o.cuotas, restantes(o))})` : ' (terminado)'}` : ''}</span>
+      <span class="fila-sub">${o.categoria_nombre ? html`${marca(o.categoria_color)}${o.categoria_nombre}` : 'Sin categoría'}${o.responsable_nombre ? html` · le toca a ${o.responsable_nombre}` : ''}${o.tipo === 'cuotas' ? html` · ${o.cuotas} cuotas desde ${mesLargo(o.desde)}${restantes(o) > 0 ? html` (faltan ${Math.min(o.cuotas, restantes(o))})` : ' (terminado)'}` : ''}${o.tipo === 'fijo' && o.desde > actual ? html` · desde ${mesLargo(o.desde)}` : ''}${o.tipo === 'fijo' && o.hasta ? html` · hasta ${mesLargo(o.hasta)}` : ''}</span>
     </span>
     <span class="importe">${o.tipo === 'tarjeta' ? 'según cuotas' : plata(o.monto)}</span>
   </button></li>`;
@@ -80,8 +80,13 @@ function hojaObligacion(o) {
   const existe = !!o.id;
   const esTarjeta = o.tipo === 'tarjeta';
   const esCuotas = o.tipo === 'cuotas';
-  const meses = [-12, -6, -3, -2, -1, 0, 1, 2].map((n) => sumarMeses(periodoActual(), n));
+  // Meses para elegir: para cuotas hacia atrás (créditos ya empezados), para fijos hacia adelante.
+  const rango = esCuotas ? [-36, -24, -18, -12, -9, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3] : [-1, 0, 1, 2, 3, 4, 5, 6, 9, 12];
+  const meses = rango.map((n) => sumarMeses(periodoActual(), n));
   if (o.desde && !meses.includes(o.desde)) meses.unshift(o.desde);
+  const desdeDefault = o.desde || periodoActual();
+  const hastas = Array.from({ length: 24 }, (_, i) => sumarMeses(periodoActual(), i));
+  if (o.hasta && !hastas.includes(o.hasta)) hastas.unshift(o.hasta);
   const titulo = existe ? o.nombre : (esCuotas ? 'Nuevo crédito en cuotas' : 'Nuevo pago fijo');
 
   return abrirHoja(titulo, html`
@@ -92,9 +97,15 @@ function hojaObligacion(o) {
         <input name="monto" inputmode="decimal" required value="${plataInput(o.monto)}" placeholder="0"></label>`}
       ${esCuotas ? html`<div class="fila-2">
         <label>Cuántas cuotas <input name="cuotas" type="number" min="1" max="600" required value="${o.cuotas || ''}" inputmode="numeric"></label>
-        <label>Primera cuota <select name="desde">${meses.map((p) => html`<option value="${p}" ${p === (o.desde || periodoActual()) ? 'selected' : ''}>${mesLargo(p)}</option>`)}</select></label>
+        <label>Primera cuota <select name="desde">${meses.map((p) => html`<option value="${p}" ${p === desdeDefault ? 'selected' : ''}>${mesLargo(p)}</option>`)}</select></label>
       </div>
-      <p class="nota chica">Si ya venías pagando, poné el mes de la primera cuota y la app sigue la cuenta (ej. “3/5”).</p>` : ''}
+      <p class="nota chica" id="notaRango"></p>` : ''}
+      ${o.tipo === 'fijo' ? html`<div class="fila-2">
+        <label>Desde <select name="desde">${meses.map((p) => html`<option value="${p}" ${p === desdeDefault ? 'selected' : ''}>${mesLargo(p)}</option>`)}</select></label>
+        <label>Hasta <select name="hasta"><option value="">Siempre</option>
+          ${hastas.map((p) => html`<option value="${p}" ${p === o.hasta ? 'selected' : ''}>${mesLargo(p)}</option>`)}</select></label>
+      </div>
+      <p class="nota chica" id="notaRango"></p>` : ''}
       <label>Categoría <select name="categoria_id">${opcionesCategorias(datos.categorias, o.categoria_id)}</select></label>
       <label>Le toca a <select name="responsable_id">${opcionesMiembros(datos.yo.miembros, o.responsable_id, { vacio: 'Cualquiera' })}</select></label>
       ${existe && !esTarjeta ? html`<label class="check"><input type="checkbox" name="activa" ${o.activa ? 'checked' : ''}> Activo (aparece cada mes)</label>` : ''}
@@ -105,7 +116,28 @@ function hojaObligacion(o) {
         <button type="submit" class="btn btn-primario">Guardar</button>
       </div>
     </form>`, (d, cerrar) => {
-    conectarForm($('#fo', d), async (v) => {
+    const form = $('#fo', d);
+    const nota = $('#notaRango', d);
+    const explicar = () => {
+      if (!nota) return;
+      const desde = form.elements.desde.value;
+      if (esCuotas) {
+        const n = Number(form.elements.cuotas.value);
+        if (!n) { nota.textContent = 'Si ya venías pagando, elegí el mes de la primera cuota y la app sigue la cuenta.'; return; }
+        const actual = periodoActual();
+        const i = (Number(actual.slice(0, 4)) * 12 + Number(actual.slice(5, 7))) - (Number(desde.slice(0, 4)) * 12 + Number(desde.slice(5, 7))) + 1;
+        const fin = mesLargo(sumarMeses(desde, n - 1));
+        nota.textContent = i < 1 ? `Empieza en ${mesLargo(desde)} y termina en ${fin}.`
+          : i > n ? `Ya terminó (${fin}).` : `En ${mesLargo(actual)} va la cuota ${i} de ${n}. Termina en ${fin}.`;
+      } else {
+        const hasta = form.elements.hasta.value;
+        nota.textContent = hasta ? `Aparece de ${mesLargo(desde)} a ${mesLargo(hasta)}.` : `Aparece todos los meses desde ${mesLargo(desde)}.`;
+      }
+    };
+    form.addEventListener('change', explicar);
+    form.addEventListener('input', explicar);
+    explicar();
+    conectarForm(form, async (v) => {
       const body = { nombre: v.nombre, categoria_id: v.categoria_id || null, responsable_id: v.responsable_id || null };
       if (!esTarjeta) {
         const monto = leerPlata(v.monto);
@@ -113,6 +145,11 @@ function hojaObligacion(o) {
         body.monto = monto;
       }
       if (esCuotas) { body.cuotas = v.cuotas; body.desde = v.desde; }
+      if (o.tipo === 'fijo') {
+        if (v.hasta && v.hasta < v.desde) throw new Error('“Hasta” no puede ser antes de “Desde”');
+        body.desde = v.desde;
+        body.hasta = v.hasta || null;
+      }
       if (existe) {
         if (!esTarjeta) body.activa = !!v.activa;
         await api.put(`/obligaciones/${o.id}`, body);

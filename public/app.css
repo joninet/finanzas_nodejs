@@ -162,6 +162,11 @@ main#vista > section { margin-top: 28px; }
 .arbol .sub { list-style: none; margin: 0 0 6px; padding: 0 0 0 16px; border-left: 2px solid var(--linea); }
 .arbol .sub .fila { min-height: 44px; }
 
+.cuotas-detalle { margin: 4px 0 6px; }
+.cuotas-detalle li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; font-size: 14.5px; }
+.en-hoja { margin-bottom: 22px; }
+.en-hoja .btn-chico { margin-top: 8px; }
+
 /* En qué se fue */
 .categorias-mes summary { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 0; cursor: pointer; list-style: none; }
 .categorias-mes summary::-webkit-details-marker { display: none; }
