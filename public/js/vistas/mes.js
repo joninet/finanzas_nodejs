@@ -5,8 +5,16 @@ import {
   abrirHoja, conectarForm, aviso, confirmar, opcionesCuentas, opcionesCategorias, opcionesMiembros, marca, icono,
 } from '../ui.js';
 
+export const ESCRITORIO = '(min-width: 1100px)';
+
 export async function vistaMes(vista, periodoRuta) {
   const periodo = /^\d{4}-\d{2}$/.test(periodoRuta || '') ? periodoRuta : periodoActual();
+  // En pantallas grandes, la pantalla Mes es el tablero completo.
+  if (window.matchMedia(ESCRITORIO).matches) {
+    const { vistaTablero } = await import('./tablero.js');
+    return vistaTablero(vista, periodo);
+  }
+  vista.classList.remove('ancho');
   const m = await api.get(`/mes/${periodo}`);
   const t = m.totales;
   const pendientes = m.pagos.filter((p) => p.estado === 'pendiente');
@@ -91,7 +99,7 @@ export async function vistaMes(vista, periodoRuta) {
   });
 }
 
-function filaPago(p) {
+export function filaPago(p) {
   const cuota = p.cuota_n ? ` ${p.cuota_n}/${p.cuotas_total}` : '';
   let sub;
   if (p.estado === 'pagado') sub = html`${p.pagado_por || '—'} · ${p.pagado_cuenta || ''} · ${p.pagado_fecha ? fechaCorta(p.pagado_fecha) : ''}`;
@@ -115,7 +123,7 @@ function filaPago(p) {
 }
 
 // Marcar un pago como pagado: elegir de qué cuenta salió.
-function hojaPagar(p) {
+export function hojaPagar(p) {
   // Sugerida: una cuenta de quien le toca (si no, mía), mejor banco que efectivo y con más saldo.
   const deQuien = (uid) => datos.cuentas
     .filter((c) => !c.archivada && c.moneda === 'ARS' && c.titular_id === uid)
@@ -160,7 +168,7 @@ function detalleCuotas(p) {
     <span class="importe">${plata(c.monto)}</span></li>`)}</ul>`;
 }
 
-function hojaPagado(p) {
+export function hojaPagado(p) {
   return abrirHoja(p.nombre, html`
     ${p.obligacion_tipo === 'tarjeta' ? detalleCuotas(p) : ''}
     <dl class="detalle">
@@ -221,7 +229,7 @@ function hojaEditarPago(p) {
   });
 }
 
-function hojaNuevoPago(periodo) {
+export function hojaNuevoPago(periodo) {
   return abrirHoja(`Pago de ${mesLargo(periodo)}`, html`
     <form id="fn">
       <p class="nota chica">Para algo que se paga solo este mes (una matrícula, un arreglo). Si se repite todos los meses, cargalo en Ajustes → Pagos de todos los meses.</p>

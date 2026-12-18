@@ -17,7 +17,7 @@ function opcionesMedio(seleccion) {
   const tarjetas = datos.tarjetas.filter((t) => !t.archivada);
   return html`${opcionesCuentas(datos.cuentas, seleccion, { prefijo: 'c:' })}
     ${tarjetas.length ? html`<optgroup label="Tarjetas de crédito">
-      ${tarjetas.map((t) => html`<option value="t:${t.id}" ${`t:${t.id}` === seleccion ? 'selected' : ''}>${t.nombre} · ${t.titular_nombre || ''}</option>`)}
+      ${tarjetas.map((t) => html`<option value="t:${t.id}" ${`t:${t.id}` === seleccion ? 'selected' : ''}>${t.nombre} · ${t.duenio ? `de ${t.duenio}, paga ${t.titular_nombre || '—'}` : (t.titular_nombre || '')}</option>`)}
     </optgroup>` : ''}`;
 }
 

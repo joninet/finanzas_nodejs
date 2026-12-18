@@ -41,7 +41,7 @@ export async function vistaCuentas(vista) {
             <span class="importe ${c.saldo < 0 ? 'neg' : ''}">${plata(c.saldo, { moneda: c.moneda })}</span>
           </button></li>`)}
           ${g.tarjetas.map((t) => html`<li><button type="button" class="fila" data-tarjeta="${t.id}">
-            <span class="fila-texto"><span class="fila-titulo">${t.nombre} <span class="etiqueta">crédito</span></span>
+            <span class="fila-texto"><span class="fila-titulo">${t.nombre} <span class="etiqueta">${t.duenio ? `de ${t.duenio}` : 'crédito'}</span></span>
               <span class="fila-sub">Próximo ${plata(t.proximo_resumen)}${t.cuotas_futuras ? html` · después quedan ${plata(t.cuotas_futuras - t.proximo_resumen)}` : ''}</span></span>
             <span class="importe-doble"><span class="importe">${plata(t.resumen_actual)}</span><span class="fila-sub">este mes</span></span>
           </button></li>`)}
@@ -128,7 +128,17 @@ async function hojaTarjeta(t = null) {
     <div class="titulo-seccion"><h2>Datos de la tarjeta</h2></div>` : ''}
     <form id="ft">
       <label>Nombre <input name="nombre" required maxlength="60" value="${t?.nombre || ''}" placeholder="Ej: Visa Macro" ${t ? '' : 'autofocus'}></label>
-      <label>De quién es <select name="titular_id" required>${opcionesMiembros(datos.yo.miembros, t?.titular_id ?? datos.yo.usuario.id, { vacio: '—' })}</select></label>
+      <label>De quién es la tarjeta
+        <select name="de_quien">
+          ${datos.yo.miembros.map((m) => html`<option value="m:${m.id}" ${!t?.duenio && (t?.titular_id ?? datos.yo.usuario.id) === m.id ? 'selected' : ''}>${m.nombre}</option>`)}
+          <option value="otra" ${t?.duenio ? 'selected' : ''}>Otra persona (no es del hogar)</option>
+        </select>
+      </label>
+      <label data-otra>Nombre de la persona <input name="duenio" maxlength="60" value="${t?.duenio || ''}" placeholder="Ej: Lucas, mi hermano"></label>
+      <label data-otra>Quién le paga las cuotas
+        <select name="titular_id">${opcionesMiembros(datos.yo.miembros, t?.titular_id ?? datos.yo.usuario.id, { vacio: '—' })}</select>
+      </label>
+      <p class="nota chica" data-otra>Cada mes vas a ver un solo pago con el total de las cuotas, y lo pagás desde una cuenta de quien elijas acá.</p>
       <label>Día de cierre (opcional)
         <input name="dia_cierre" type="number" min="1" max="31" inputmode="numeric" value="${t?.dia_cierre || ''}" placeholder="Ej: 25">
       </label>
@@ -149,8 +159,22 @@ async function hojaTarjeta(t = null) {
       const c = compras.find((x) => x.id === Number(b.dataset.compra));
       cerrar(await abrirCargar({ item: { ...c, clase: 'compra', monto: -c.monto } }));
     }));
-    conectarForm($('#ft', d), async (v) => {
-      const body = { nombre: v.nombre, titular_id: v.titular_id, dia_cierre: v.dia_cierre || null };
+    const form = $('#ft', d);
+    const otra = () => {
+      const esOtra = form.elements.de_quien.value === 'otra';
+      $$('[data-otra]', form).forEach((el) => { el.hidden = !esOtra; });
+      form.elements.duenio.required = esOtra;
+    };
+    form.elements.de_quien.addEventListener('change', otra);
+    otra();
+    conectarForm(form, async (v) => {
+      const esOtra = v.de_quien === 'otra';
+      const body = {
+        nombre: v.nombre,
+        dia_cierre: v.dia_cierre || null,
+        duenio: esOtra ? v.duenio : null,
+        titular_id: esOtra ? v.titular_id : v.de_quien.slice(2),
+      };
       if (t) await api.put(`/tarjetas/${t.id}`, body); else await api.post('/tarjetas', body);
       aviso('Guardado');
       cerrar(true);

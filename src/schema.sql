@@ -67,8 +67,10 @@ CREATE INDEX IF NOT EXISTS idx_cuentas_hogar ON cuentas(hogar_id);
 CREATE TABLE IF NOT EXISTS tarjetas (
   id          INTEGER PRIMARY KEY,
   hogar_id    INTEGER NOT NULL REFERENCES hogares(id) ON DELETE CASCADE,
-  titular_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+  titular_id  INTEGER REFERENCES usuarios(id) ON DELETE SET NULL, -- quién paga el resumen
   nombre      TEXT NOT NULL,
+  -- Dueño de la tarjeta cuando no es del hogar (ej. una tarjeta prestada). NULL = es del titular.
+  duenio      TEXT,
   -- Día de cierre del resumen: compras hasta ese día se pagan el mes siguiente, después, a los dos meses.
   dia_cierre  INTEGER CHECK (dia_cierre BETWEEN 1 AND 31),
   archivada   INTEGER NOT NULL DEFAULT 0

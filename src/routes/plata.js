@@ -23,6 +23,12 @@ r.get('/mes/:periodo', (req, res) => {
   res.json(resumenMes(req.hogarId, U.periodo(req.params.periodo)));
 });
 
+// Tablero de escritorio: últimos 12 meses hasta el periodo pedido.
+r.get('/analisis/:periodo', (req, res) => {
+  const meses = U.entero(req.query.meses ?? 12, 'los meses', { min: 3, max: 24 });
+  res.json(require('../analisis').analisis(req.hogarId, U.periodo(req.params.periodo), meses));
+});
+
 // Todo lo que pasó en el mes: movimientos de cuentas y compras con tarjeta, juntos y por fecha.
 r.get('/actividad', (req, res) => {
   const periodo = U.periodo(req.query.periodo || U.periodoDe(U.hoy()));

@@ -158,6 +158,7 @@ function datosTarjeta(req) {
   return {
     nombre: U.texto(req.body.nombre, 'el nombre', { max: 60 }),
     diaCierre: U.entero(req.body.dia_cierre, 'el día de cierre', { min: 1, max: 31, opcional: true }),
+    duenio: U.texto(req.body.duenio, 'el dueño de la tarjeta', { max: 60, opcional: true }) || null,
     titularId: U.miembroDelHogar(U.entero(req.body.titular_id ?? req.usuario.id, 'el titular'), req.hogarId, 'el titular'),
   };
 }
@@ -166,8 +167,8 @@ function datosTarjeta(req) {
 r.post('/tarjetas', (req, res) => {
   const d = datosTarjeta(req);
   const id = tx(() => {
-    const id = Number(run('INSERT INTO tarjetas (hogar_id, titular_id, nombre, dia_cierre) VALUES (?, ?, ?, ?)',
-      req.hogarId, d.titularId, d.nombre, d.diaCierre).lastInsertRowid);
+    const id = Number(run('INSERT INTO tarjetas (hogar_id, titular_id, nombre, dia_cierre, duenio) VALUES (?, ?, ?, ?, ?)',
+      req.hogarId, d.titularId, d.nombre, d.diaCierre, d.duenio).lastInsertRowid);
     const cat = get(`SELECT id FROM categorias WHERE hogar_id = ? AND nombre = 'Créditos' AND parent_id IS NULL`, req.hogarId);
     run(`INSERT INTO obligaciones (hogar_id, nombre, tipo, categoria_id, responsable_id, tarjeta_id, desde) VALUES (?, ?, 'tarjeta', ?, ?, ?, ?)`,
       req.hogarId, nombreResumen(d.nombre), cat?.id ?? null, d.titularId, id, U.periodoDe(U.hoy()));
@@ -181,7 +182,7 @@ r.put('/tarjetas/:id', (req, res) => {
   const d = datosTarjeta(req);
   const archivada = req.body.archivada ? 1 : 0;
   tx(() => {
-    run('UPDATE tarjetas SET nombre = ?, dia_cierre = ?, titular_id = ?, archivada = ? WHERE id = ?', d.nombre, d.diaCierre, d.titularId, archivada, t.id);
+    run('UPDATE tarjetas SET nombre = ?, dia_cierre = ?, titular_id = ?, duenio = ?, archivada = ? WHERE id = ?', d.nombre, d.diaCierre, d.titularId, d.duenio, archivada, t.id);
     const o = get(`SELECT * FROM obligaciones WHERE tarjeta_id = ? AND tipo = 'tarjeta'`, t.id);
     if (o) {
       run('UPDATE obligaciones SET nombre = ?, responsable_id = ?, activa = ? WHERE id = ?', nombreResumen(d.nombre), d.titularId, archivada ? 0 : 1, o.id);

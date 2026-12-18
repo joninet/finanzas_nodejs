@@ -26,6 +26,7 @@ function asegurarColumna(tabla, columna, definicion) {
 
 function migrar() {
   asegurarColumna('obligaciones', 'hasta', 'TEXT');
+  asegurarColumna('tarjetas', 'duenio', 'TEXT');
 }
 
 function conexion() {

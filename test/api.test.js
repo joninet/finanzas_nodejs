@@ -222,3 +222,36 @@ test('tarjeta prestada: dos compras en cuotas ya empezadas, un solo pago con det
   assert.equal(compras.find((c) => c.descripcion === 'Bici').cuota_actual, 4);
   assert.equal(compras.find((c) => c.descripcion === 'Bici').ultimo_periodo, sumarMeses(PERIODO, 8));
 });
+
+test('análisis: serie de 12 meses, categorías y compromisos', async () => {
+  const { status, data } = await joni.get(`/analisis/${PERIODO}`);
+  assert.equal(status, 200);
+  assert.equal(data.serie.length, 12);
+  const ultimo = data.serie.at(-1);
+  const mes = (await joni.get(`/mes/${PERIODO}`)).data.totales;
+  assert.equal(ultimo.ingresos, mes.ingresos);
+  assert.equal(ultimo.egresos, mes.a_pagar + mes.gastos_dia);
+  assert.equal(data.compromisos.length, 6);
+  // La tarjeta del hermano: el mes que viene van 250 + 300.
+  const prox = data.compromisos[0];
+  assert.ok(prox.por_tarjeta.some((t) => t.nombre === 'Tarjeta de mi hermano' && t.monto === 55000));
+  // Los meses previos al uso de la app no cuentan.
+  assert.equal(data.serie[0].con_datos, false);
+  const educ = data.categorias.find((c) => c.nombre === 'Sin categoría' || c.nombre);
+  assert.ok(educ.valores.length === 12);
+  assert.ok(data.mayores.length > 0);
+  // Otro hogar no ve nada.
+  const h = (await hermano.get(`/analisis/${PERIODO}`)).data;
+  assert.equal(h.categorias.length, 0);
+});
+
+test('tarjeta de alguien de afuera del hogar: dueño libre, paga un miembro', async () => {
+  const { data } = await joni.post('/tarjetas', { nombre: 'Visa de Lucas', duenio: 'Lucas', titular_id: ids.joni });
+  const t = (await joni.get('/tarjetas')).data.find((x) => x.id === data.id);
+  assert.equal(t.duenio, 'Lucas');
+  assert.equal(t.titular_nombre, 'Joni');
+  await joni.put(`/tarjetas/${data.id}`, { nombre: 'Visa de Lucas', duenio: '', titular_id: ids.fer });
+  const t2 = (await joni.get('/tarjetas')).data.find((x) => x.id === data.id);
+  assert.equal(t2.duenio, null);
+  assert.equal(t2.titular_nombre, 'Fer');
+});
